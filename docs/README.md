@@ -72,7 +72,7 @@ https://github.com/cuzy-app/activitypub
 
 ## Publisher
 
-[CUZY.APP](https://www.cuzy.app/)
+[CUZY.app](https://www.cuzy.app)
 
 ## Licence
 

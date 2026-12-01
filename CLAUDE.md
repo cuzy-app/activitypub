@@ -77,10 +77,11 @@ and `DiscoveryPolicy` (what may federate / who is discoverable), `UrlSafety` and
    username `@user@domain`, `VISIBILITY_REGISTERED_ONLY`, `allowAssignDefaultGroup(false)`, the
    `remoteUserGroupId` group, identity in profile fields `activitypub_displayname` /
    `activitypub_handle`. Communities never get a shadow user.
-5. **Inbound authentication order** (`ProcessInboxActivity::authenticate()`): `digest` must be a signed
-   header and match the raw body → `Date` within 1 h past / 5 min future → fetch the key from
-   `keyId` (signed GET) → verify against {received, canonical} host × path → **signer `id` must equal
-   the activity `actor`**. Nothing is persisted before this passes.
+5. **Inbound authentication order** (`ProcessInboxActivity::authenticate()`): `(request-target)`, `host`,
+   `digest` and `date` or `(created)` must be signed, `digest` must match the raw body → `Date`/`created`
+   within 1 h past / 5 min future → fetch the activity `actor` (signed GET; served from its own `id`) →
+   **the `keyId` must be one of that actor's keys** (`RemoteActorResolver::actorKeyPem()`) → verify
+   against {received, canonical} host × path. Nothing is persisted before this passes.
 6. **Never trust `X-Forwarded-*` for signatures.** Canonical host/path come from `FederationUrl`
    (the `baseUrl` setting must be the public URL). Behind proxies (BunkerWeb, FrankenPHP) the
    inbox fills `host`/`content-type`/`content-length` from `$_SERVER`.
@@ -119,7 +120,7 @@ and `DiscoveryPolicy` (what may federate / who is discoverable), `UrlSafety` and
   refresh, activity log) catch and log, never propagate. `DeliverToInbox` throws on purpose for
   transient failures so the queue retries (`canRetry`: 3 attempts; 4xx is permanent).
 - Comments are dense and explain *why*; most methods carry a one-line `/** … */`. Match that.
-- Settings — module: `enabled`, `activityLogEnabled`, `remoteUserGroupId`, `ghostUserId`; per user
+- Settings — module: `enabled`, `activityLogEnabled`, `remoteUserGroupId`, `ghostUserId`, `blockedDomains`; per user
   container: `federationEnabled`. Cache keys are prefixed `activitypub.` (refresh 10 min dedupe,
   post stats 6 h, inbox rate limit 300/min per IP).
 - Strings: `Yii::t('ActivitypubModule.base', …)`; `Html::encode` every remote string in views.

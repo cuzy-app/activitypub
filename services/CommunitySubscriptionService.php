@@ -6,6 +6,8 @@ use humhub\modules\activitypub\models\LocalActor;
 use humhub\modules\activitypub\models\SpaceCommunity;
 use humhub\modules\activitypub\jobs\DeliverToInbox;
 use humhub\modules\space\models\Space;
+use humhub\modules\space\permissions\CreatePublicSpace;
+use humhub\modules\user\components\PermissionManager;
 use humhub\modules\user\models\User;
 use RuntimeException;
 use Yii;
@@ -19,6 +21,22 @@ use Yii;
  */
 class CommunitySubscriptionService
 {
+    /**
+     * Whether the user may cause the Space of a community to be created. The Space is public, so this
+     * is the core permission to create public Spaces; joining the Space of a community that already
+     * has one needs nothing more than joining any public Space.
+     */
+    public static function canProvisionSpace(User $user): bool
+    {
+        return (new PermissionManager(['subject' => $user]))->can(CreatePublicSpace::class);
+    }
+
+    /** The message shown to a user who may not create the Space of a community. */
+    public static function provisionDeniedMessage(): string
+    {
+        return Yii::t('ActivitypubModule.base', 'Nobody has joined this community yet, and its Space is created by its first member. You are not allowed to create public Spaces: ask an administrator to join it or to give you this permission.');
+    }
+
     /** Resolve a handle and provision-or-join its Space. Network path (used by UI/console). */
     public function subscribe(User $subscriber, string $handle): Space
     {
@@ -43,6 +61,12 @@ class CommunitySubscriptionService
             return $space;
         }
 
+        // Creating a public Space is a permission of its own (the Space is created for the user's
+        // subscription, so the permission of the user who subscribes is the one that counts).
+        if (!self::canProvisionSpace($subscriber)) {
+            throw new RuntimeException(self::provisionDeniedMessage());
+        }
+
         $space = null;
         $coupling = null;
 
@@ -60,7 +84,7 @@ class CommunitySubscriptionService
             $coupling->space_id = $space->id;
             $coupling->community_ap_id = $communityApId;
             $coupling->handle = $handle;
-            $coupling->preferred_username = isset($communityDoc['preferredUsername']) ? (string) $communityDoc['preferredUsername'] : null;
+            $coupling->preferred_username = isset($communityDoc['preferredUsername']) ? RemoteActorResolver::cleanUsername($communityDoc['preferredUsername']) : null;
             $coupling->name = isset($communityDoc['name']) ? mb_substr((string) $communityDoc['name'], 0, 255) : null;
             $coupling->summary = isset($communityDoc['summary']) ? (string) $communityDoc['summary'] : null;
             $coupling->icon_url = is_array($communityDoc['icon'] ?? null) ? ($communityDoc['icon']['url'] ?? null) : null;
@@ -97,8 +121,8 @@ class CommunitySubscriptionService
         $space->join_policy = Space::JOIN_POLICY_FREE;
         $space->created_by = $ghost->id;                  // ownership seed (queue/console has no identity)
         // The Space is created on behalf of the system, not the subscriber: skip the
-        // visibility rule, which checks the current user's (admin-only by default)
-        // CreatePublicSpace permission, but keep all other validation.
+        // visibility rule, which checks the current user's CreatePublicSpace permission
+        // (already checked for the subscriber in provisionOrJoin()), but keep all other validation.
         if (!$space->validate(array_diff($space->activeAttributes(), ['visibility'])) || !$space->save(false)) {
             throw new RuntimeException('Could not create community Space: ' . implode(', ', $space->getErrorSummary(true)));
         }

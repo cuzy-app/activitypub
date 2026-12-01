@@ -1,10 +1,11 @@
 <?php
 
+use humhub\modules\activitypub\services\UrlSafety;
 use yii\helpers\Html;
 
 /* @var $remote \humhub\modules\activitypub\models\RemoteActor */
 
-$url = $remote->profile_url ?: $remote->ap_id;
+$url = UrlSafety::httpUrlOrNull($remote->profile_url) ?? UrlSafety::httpUrlOrNull($remote->ap_id) ?? '#';
 ?>
 <div class="panel panel-default">
     <div class="panel-heading"><?= Yii::t('ActivitypubModule.base', 'Remote account'); ?></div>

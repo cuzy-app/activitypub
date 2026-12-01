@@ -3,6 +3,7 @@
 namespace humhub\modules\activitypub\jobs;
 
 use humhub\modules\comment\models\Comment;
+use humhub\modules\content\models\Content;
 use humhub\modules\content\services\ContentTagService;
 use humhub\modules\activitypub\models\FederationFollow;
 use humhub\modules\activitypub\models\FederationObject;
@@ -12,6 +13,7 @@ use humhub\modules\activitypub\models\RemoteActor;
 use humhub\modules\post\models\Post;
 use humhub\modules\topic\models\Topic;
 use humhub\modules\activitypub\services\ActivityLog;
+use humhub\modules\activitypub\services\DomainBlocklist;
 use humhub\modules\activitypub\services\FederatedHtml;
 use humhub\modules\activitypub\services\FederationUrl;
 use humhub\modules\activitypub\services\InboundInteractionService;
@@ -26,7 +28,7 @@ use Yii;
 
 /**
  * Authenticates an inbound activity's HTTP Signature (digest required, fresh
- * date, key fetched from keyId, signer == activity actor) and ONLY THEN
+ * date or (created), key taken from the activity actor's own document) and ONLY THEN
  * resolves/persists the remote actor and dispatches by type. Phase 3 handles
  * Follow and Undo{Follow}; other types are logged and ignored.
  */
@@ -49,6 +51,12 @@ class ProcessInboxActivity extends ActiveJob
 
         $actorUrl = is_array($activity['actor']) ? ($activity['actor']['id'] ?? '') : (string) $activity['actor'];
         if ($actorUrl === '') {
+            return;
+        }
+
+        // The domain may have been blocked after the activity was queued: no fetch, no storage.
+        if (DomainBlocklist::isBlockedUrl($actorUrl)) {
+            ActivityLog::record('in', $activity['type'] ?? null, $actorUrl, $this->rawBody, 'rejected', 'blocked domain');
             return;
         }
 
@@ -93,7 +101,7 @@ class ProcessInboxActivity extends ActiveJob
     }
 
     /**
-     * Verify the HTTP Signature and, on success, return the verified signer
+     * Verify the HTTP Signature and, on success, return the verified actor
      * document (NOT persisted — handlers create the shadow actor only when they
      * actually store something). Returns null (caller drops the activity) on any
      * verification failure.
@@ -105,35 +113,65 @@ class ProcessInboxActivity extends ActiveJob
             return null;
         }
 
-        $headerList = explode(' ', $parsed['headers']);
+        $headerList = array_map('strtolower', explode(' ', $parsed['headers']));
 
-        // Body must be authenticated: digest required in the signed set and matching.
-        if (!in_array('digest', $headerList, true)) {
-            Yii::warning('ActivityPub inbox: digest not in signed headers [' . $parsed['headers'] . ']', 'activitypub');
+        // The signature must cover the request line, our host and the body digest, and a
+        // time (`date`, or the hs2019 `(created)` parameter) for the replay window —
+        // otherwise a captured signature could be replayed on another path/host or later.
+        foreach (['(request-target)', 'host', 'digest'] as $required) {
+            if (!in_array($required, $headerList, true)) {
+                Yii::warning('ActivityPub inbox: required header not signed (' . $required . ') [' . $parsed['headers'] . ']', 'activitypub');
+                return null;
+            }
+        }
+        if (!in_array('date', $headerList, true) && !in_array('(created)', $headerList, true)) {
+            Yii::warning('ActivityPub inbox: neither date nor (created) signed [' . $parsed['headers'] . ']', 'activitypub');
             return null;
         }
+
         if (!hash_equals(SignatureService::digest($this->rawBody), (string) ($this->headers['digest'] ?? ''))) {
             Yii::warning('ActivityPub inbox: digest mismatch (got ' . (string) ($this->headers['digest'] ?? '') . ')', 'activitypub');
             return null;
         }
 
-        // Reject stale/future-dated requests (basic replay window).
-        if (!$this->isFreshDate((string) ($this->headers['date'] ?? ''))) {
-            Yii::warning('ActivityPub inbox: stale/invalid date (' . (string) ($this->headers['date'] ?? '') . ')', 'activitypub');
+        // Reject stale/future-dated requests (basic replay window), for every signed time.
+        $headers = $this->headers;
+        if (in_array('date', $headerList, true) && !$this->isFreshDate((string) ($headers['date'] ?? ''))) {
+            Yii::warning('ActivityPub inbox: stale/invalid date (' . (string) ($headers['date'] ?? '') . ')', 'activitypub');
             return null;
+        }
+        if (in_array('(created)', $headerList, true)) {
+            $created = (string) ($parsed['created'] ?? '');
+            if (!ctype_digit($created) || !$this->isFreshTimestamp((int) $created)) {
+                Yii::warning('ActivityPub inbox: stale/invalid (created) (' . $created . ')', 'activitypub');
+                return null;
+            }
+            $headers['(created)'] = $created; // signing-string line "(created): <created>"
+        }
+        if (in_array('(expires)', $headerList, true)) {
+            $expires = (string) ($parsed['expires'] ?? '');
+            if (!ctype_digit($expires) || (int) $expires < time()) {
+                Yii::warning('ActivityPub inbox: expired signature (' . $expires . ')', 'activitypub');
+                return null;
+            }
+            $headers['(expires)'] = $expires;
         }
 
-        // Fetch the signer's key from keyId (NOT from the body); no persistence.
-        $signerUrl = preg_replace('/#.*$/', '', $parsed['keyId']);
-        $resolver = new RemoteActorResolver();
+        // Fetch the activity's actor by its own id (the document must be served from that id,
+        // see fetchActorDocument) and take the key from it: the keyId must be one of the
+        // actor's keys (or a key on the actor's host owned by the actor). A key published by
+        // anyone else is never accepted for this actor. No persistence.
+        $keyId = (string) $parsed['keyId'];
+        $resolver = $this->createActorResolver();
         try {
-            $signerDoc = $resolver->fetchActorDocument($signerUrl);
+            $actorDoc = $resolver->fetchActorDocument($actorUrl);
         } catch (\Throwable $e) {
-            Yii::warning('ActivityPub inbox: signer fetch failed: ' . $e->getMessage(), 'activitypub');
+            Yii::warning('ActivityPub inbox: actor fetch failed: ' . $e->getMessage(), 'activitypub');
             return null;
         }
-        $pem = $signerDoc['publicKey']['publicKeyPem'] ?? null;
-        if (!is_string($pem) || $pem === '') {
+        $pem = $resolver->actorKeyPem($actorDoc, $keyId);
+        if ($pem === null) {
+            Yii::warning('ActivityPub inbox: keyId ' . $keyId . ' is not a key of actor ' . $actorUrl, 'activitypub');
             return null;
         }
 
@@ -148,7 +186,7 @@ class ProcessInboxActivity extends ActiveJob
             'POST',
             [$this->requestPath, $this->canonicalPath],
             [$receivedHost, $canonicalHost],
-            $this->headers,
+            $headers,
             $headerList
         );
         $verified = false;
@@ -169,14 +207,21 @@ class ProcessInboxActivity extends ActiveJob
             return null;
         }
 
-        // Binding: the signer (keyId owner) must equal the activity actor.
-        $signerId = (string) ($signerDoc['id'] ?? $signerUrl);
-        if ($signerId !== $actorUrl) {
-            Yii::warning('ActivityPub inbox: actor/keyId mismatch (' . $actorUrl . ' vs ' . $signerId . ')', 'activitypub');
-            return null;
-        }
+        return $actorDoc;
+    }
 
-        return $signerDoc;
+    /** The resolver used to fetch the actor and its key (overridden in tests). */
+    protected function createActorResolver(): RemoteActorResolver
+    {
+        return new RemoteActorResolver();
+    }
+
+    /** Remote interactions are only accepted on content that is still published and public. */
+    private function isPublicContent(?Content $content): bool
+    {
+        return $content !== null
+            && (int) $content->state === Content::STATE_PUBLISHED
+            && (int) $content->visibility === Content::VISIBILITY_PUBLIC;
     }
 
     /** Persist (creating if needed) the signer as a remote actor — call only when about to store. */
@@ -204,6 +249,11 @@ class ProcessInboxActivity extends ActiveJob
         if ($ts === false) {
             return false;
         }
+        return $this->isFreshTimestamp($ts);
+    }
+
+    private function isFreshTimestamp(int $ts): bool
+    {
         $delta = time() - $ts;
         return $delta <= 3600 && $delta >= -300; // up to 1h old, 5min future skew
     }
@@ -284,6 +334,13 @@ class ProcessInboxActivity extends ActiveJob
         if (!is_array($object) || ($object['type'] ?? '') !== 'Note') {
             return;
         }
+        // An object may only be created by the origin that hosts its id (a remote must not
+        // claim ids on another server, which would shadow that server's real objects).
+        $objectHost = strtolower((string) parse_url((string) ($object['id'] ?? ''), PHP_URL_HOST));
+        if ($objectHost === '' || $objectHost !== strtolower((string) parse_url($signerId, PHP_URL_HOST))) {
+            Yii::warning('ActivityPub Create: object id is not on the actor\'s host', 'activitypub');
+            return;
+        }
         $inReplyTo = $object['inReplyTo'] ?? null;
         if (!is_string($inReplyTo) || $inReplyTo === '') {
             // Top-level post: only ingest from an actor a local user already follows;
@@ -298,6 +355,9 @@ class ProcessInboxActivity extends ActiveJob
         // A reply to our own content → a comment on it (the replier may be anyone).
         $content = (new LocalObjectResolver())->resolveContent($inReplyTo);
         if ($content !== null) {
+            if (!$this->isPublicContent($content)) {
+                return; // the content is no longer public/federated: accept no remote replies
+            }
             $remote = $this->persistActor($signerId, $signerDoc);
             $author = User::findOne($remote->user_id);
             if ($author !== null) {
@@ -400,7 +460,7 @@ class ProcessInboxActivity extends ActiveJob
         $previousBannerUrl = $remote->banner_url;
 
         if (isset($doc['preferredUsername'])) {
-            $remote->preferred_username = (string) $doc['preferredUsername'];
+            $remote->preferred_username = RemoteActorResolver::cleanUsername($doc['preferredUsername']);
         }
         if (!empty($doc['publicKey']['publicKeyPem'])) {
             $remote->public_key = (string) $doc['publicKey']['publicKeyPem'];
@@ -420,7 +480,7 @@ class ProcessInboxActivity extends ActiveJob
         }
 
         $profile = $user->profile;
-        $name = trim((string) ($doc['name'] ?? '')) ?: (string) ($doc['preferredUsername'] ?? '');
+        $name = trim((string) ($doc['name'] ?? '')) ?: (string) ($remote->preferred_username ?? '');
         if ($name !== '' && $profile !== null) {
             $profile->firstname = mb_substr($name, 0, 255);
             if (empty($profile->lastname)) {
@@ -462,7 +522,7 @@ class ProcessInboxActivity extends ActiveJob
     {
         $apId = $this->objectId($activity['object'] ?? null);
         $record = (new LocalObjectResolver())->resolveLikeable($apId);
-        if ($record === null) {
+        if ($record === null || !$this->isPublicContent($record->content)) {
             Yii::warning('ActivityPub Like: could not resolve likeable for ' . $apId, 'activitypub');
             return; // don't mint a shadow user for a like we can't attach
         }

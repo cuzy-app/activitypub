@@ -16,13 +16,13 @@ class SignatureService
         return 'SHA-256=' . base64_encode(hash('sha256', $body, true));
     }
 
-    /** Parse a `Signature:` header into its key="value" components. */
+    /** Parse a `Signature:` header into its key="value" components (and the unquoted integers `created`/`expires`). */
     public static function parseSignatureHeader(string $header): array
     {
         $out = [];
-        if (preg_match_all('/(\w+)="([^"]*)"/', $header, $m, PREG_SET_ORDER)) {
+        if (preg_match_all('/(\w+)=(?:"([^"]*)"|(\d+))/', $header, $m, PREG_SET_ORDER)) {
             foreach ($m as $pair) {
-                $out[$pair[1]] = $pair[2];
+                $out[$pair[1]] = isset($pair[3]) && $pair[3] !== '' ? $pair[3] : $pair[2];
             }
         }
         return $out;

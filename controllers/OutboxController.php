@@ -6,6 +6,7 @@ use humhub\components\Controller;
 use humhub\modules\activitypub\models\FederationObject;
 use humhub\modules\activitypub\models\LocalActor;
 use humhub\modules\activitypub\services\DiscoveryPolicy;
+use humhub\modules\content\models\Content;
 use humhub\modules\post\models\Post;
 use humhub\modules\user\models\User;
 use Yii;
@@ -37,7 +38,7 @@ class OutboxController extends Controller
         // This user's federated Notes (by their authored, locally-recorded objects), newest first.
         $postIds = Post::find()
             ->joinWith('content')
-            ->where(['content.created_by' => $user->id])
+            ->where(['content.created_by' => $user->id, 'content.state' => Content::STATE_PUBLISHED, 'content.visibility' => Content::VISIBILITY_PUBLIC])
             ->select('post.id')->column();
 
         $query = FederationObject::find()

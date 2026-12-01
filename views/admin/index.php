@@ -24,6 +24,9 @@ use yii\helpers\Html;
             <?= $form->field($model, 'remoteUserGroupId')
                 ->dropDownList($model->getGroupOptions(), ['prompt' => Yii::t('ActivitypubModule.base', '(none)')])
                 ->hint(Yii::t('ActivitypubModule.base', 'Federated (remote) users are added to this group, so the People directory can be filtered by local vs. remote.')); ?>
+            <?= $form->field($model, 'blockedDomains')
+                ->textarea(['rows' => 6, 'placeholder' => 'example.com'])
+                ->hint(Yii::t('ActivitypubModule.base', 'One domain per line. Nothing is accepted from, fetched from or delivered to these servers and their subdomains. Content already received is kept.')); ?>
             <?= Button::save()->submit(); ?>
         <?php ActiveForm::end(); ?>
 

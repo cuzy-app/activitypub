@@ -25,6 +25,7 @@ use humhub\modules\activitypub\services\KeyManager;
 use humhub\modules\activitypub\services\NoteSerializer;
 use humhub\modules\activitypub\services\PersonSerializer;
 use humhub\modules\activitypub\services\RemoteTargetResolver;
+use humhub\modules\activitypub\services\UrlSafety;
 use humhub\modules\like\models\Like;
 use humhub\modules\post\models\Post;
 use humhub\modules\ui\menu\MenuLink;
@@ -396,7 +397,7 @@ class Events
             'label' => Yii::t('ActivitypubModule.base', 'Fediverse profile'),
             'id' => 'profile-activitypub',
             'icon' => 'globe',
-            'url' => $remote->profile_url ?: $remote->ap_id,
+            'url' => UrlSafety::httpUrlOrNull($remote->profile_url) ?? UrlSafety::httpUrlOrNull($remote->ap_id) ?? '#',
             'htmlOptions' => ['target' => '_blank', 'rel' => 'noopener'],
             'sortOrder' => 400,
             'isActive' => false,
@@ -601,8 +602,8 @@ class Events
             return;
         }
         $postNoteId = self::existingNoteId(Post::class, (int) $record->id);
-        if ($postNoteId === null) {
-            return; // the post was never federated → no remote followers saw it
+        if ($postNoteId === null || !FederationContentPolicy::mayFederate($content)) {
+            return; // never federated, or no longer public → nothing to fan the reply out to
         }
         $postAuthor = $content->createdBy;
         if ($postAuthor === null) {

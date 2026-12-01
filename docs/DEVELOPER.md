@@ -30,18 +30,29 @@ written raw with `application/activity+json` or `application/jrd+json`.
 ## Inbound flow
 
 1. `InboxController::accept()`: 400 if federation is off; per-IP rate limit (300/min, then 429);
-   400 without body or `Signature`; captures all headers lowercased (fills host/content-type/
+   400 without body or `Signature`; 401 if the `Signature` has no `keyId` (not draft-cavage, e.g. RFC 9421,
+   so the sender falls back to draft-cavage); **403 if the `keyId` or the `actor` of the (still unverified)
+   activity is on a blocked domain** (`DomainBlocklist`); captures all headers lowercased (fills host/content-type/
    content-length from `$_SERVER`); queues `ProcessInboxActivity{rawBody, headers, requestPath,
    canonicalPath, targetGuid}`; answers **202**.
-2. `ProcessInboxActivity::run()`: drops malformed JSON or missing `type`/`actor`.
+2. `ProcessInboxActivity::run()`: drops malformed JSON or missing `type`/`actor`, and an activity whose
+   actor is on a domain blocked since it was queued (logged `rejected`).
 3. `authenticate()` — nothing persisted yet:
    1. parse `Signature` (`keyId`, `headers`, `signature` required);
-   2. `digest` must be signed and match SHA-256 of the raw body;
-   3. `Date` ≤ 1 h old, ≤ 5 min in the future;
-   4. fetch signer document from `keyId` minus fragment (signed GET as instance actor);
-   5. verify against every candidate signing string: {received, canonical} path × {received Host,
-      `FederationUrl::domain()`};
-   6. signer `id` must equal activity `actor`.
+   2. `(request-target)`, `host`, `digest` and `date` or `(created)` must be signed; `digest` must match
+      SHA-256 of the raw body;
+   3. `Date` and/or `created` ≤ 1 h old, ≤ 5 min in the future (`expires`, if signed, not passed);
+   4. fetch the activity's `actor` (signed GET as instance actor); the document must be served from its
+      own `id` (`fetchActorDocument`, no redirects);
+   5. `RemoteActorResolver::actorKeyPem()`: only a key the actor document references — an entry of its
+      `publicKey` (object, array or URI) whose `id` equals `keyId` (fragment included; `owner`, if set,
+      must be the actor). If that entry has no PEM, the `keyId` document is fetched, only on the actor's
+      host, and its key needs `id` = `keyId` and `owner` = actor (Mastodon `#main-key`, GoToSocial
+      `/main-key`, BookWyrm `/#main-key`). An unreferenced key (e.g. a file uploaded to the same host)
+      is refused. Keys are fetched for every activity, not cached, so key
+      rotation needs no refetch logic;
+   6. verify with that key against every candidate signing string: {received, canonical} path ×
+      {received Host, `FederationUrl::domain()`}.
 4. Dispatch (`switch` in `run()`):
    - **Follow** → target must be a `LocalActor` with `user_id`. Persist actor, upsert inbound follow
      as accepted, queue `Accept{Follow}` to the follower's **personal** inbox.
@@ -86,8 +97,8 @@ digest`, keyId `<ap_id>#main-key`). 2xx → delivered; 4xx (incl. 410, 429) → 
 ## Lemmy community Spaces (foundation only)
 
 Subscribe (settings form or landing, doc `type == Group`) → `provisionOrJoin()`: existing coupling →
-`addMember`; otherwise in one transaction: `GhostUser::getOrCreate()`, public Space owned by the ghost
-(visibility rule skipped so non-admins can subscribe), enable module, `SpaceCommunity` row (pending),
+`addMember`; otherwise (subscriber needs `CreatePublicSpace`) in one transaction: `GhostUser::getOrCreate()`, public Space owned by the ghost
+(visibility rule skipped: the subscriber's `CreatePublicSpace` permission is checked first instead), enable module, `SpaceCommunity` row (pending),
 add subscriber. After commit, `Follow` from the Space `Group` actor. `Accept` from the community flips
 `follow_state`. Plans for the rest: `docs/superpowers/plans/2026-07-01-fediverse-lemmy-space-*.md`.
 
@@ -140,9 +151,48 @@ Fix these when touching the area; don't build on top of them.
 
 - Lemmy plan 2 (read ingest: `Announce` handling, `Page` → Post with title), plan 3 (write-back:
   `Create{Page}`, comments/votes to the community), plan 4 (unsubscribe, archive, community images,
-  who may create community Spaces).
-- Instance blocklist; boosts both ways; outbound mentions/hashtags/CW; outbound `Update{Note}` and
+  a way for members without the permission to create public Spaces to start a community).
+- Boosts both ways; outbound mentions/hashtags/CW; outbound `Update{Note}` and
   comment deletes; retention of unfollowed remote content; backfill on follow; People-directory
   filter for remote users; outbound Space-as-Group; golden-JSON and live interop tests.
 - Explicit non-goals in the specs: Mastodon client API/OAuth, JSON-LD processing, multi-domain
   hosting, followers-only/DM semantics (for now).
+
+## Domain blocklist and community Spaces permission
+
+- **Blocked domains** (admin page, one domain per line, subdomains included; setting `blockedDomains`,
+  stored normalized: lowercase, punycode). `DomainBlocklist` is read by the inbox (403 before queueing)
+  and by `UrlSafety::publicIps()` — the single gate of every outbound fetch and delivery
+  (`isSafePublicUrl()`, `FederationHttpClient`), so nothing is fetched from or delivered to a blocked
+  domain; `DeliverActivity` also skips blocked inboxes when fanning out. Content, shadow users and
+  follows already stored are kept.
+- **Creating a community Space** (first subscriber to a Lemmy community) needs the core
+  `CreatePublicSpace` permission of the subscribing user (`CommunitySubscriptionService::canProvisionSpace()`);
+  joining a community whose Space already exists does not.
+
+## TODO
+
+- Test federation with real Mastodon, GoToSocial and BookWyrm servers: the inbox now requires HTTP
+  signatures covering `(request-target)`, `host`, `digest` and `date` or `(created)` (Mastodon signs
+  `(request-target) host date digest content-type`), the actor document must be served from its own
+  `id` without redirect, and the `keyId` must be one of the actor's keys (unit-tested with mocked
+  fetches only; check also behind the real reverse proxy: `host`, path and `Digest` as received).
+- No `Announce` handler: boosts, and Lemmy's `Announce{Create{Page}}` from communities, are logged as
+  unsupported and ignored.
+- RFC 9421 signatures are not verified (draft-cavage only); the inbox answers 401 so a double-knocking
+  sender (e.g. Fedify) retries with draft-cavage — check it does against a real Fedify server.
+- An actor whose `publicKey` is an array is authenticated, but `resolveFromDocument()` stores
+  `publicKey.publicKeyPem` only and refuses such an actor (no shadow user is created).
+- Real-server tests of the other changes of the security review:
+  - outbound requests pinned to the resolved IPs (`CURLOPT_RESOLVE`) from the production network and
+    proxy, for the signed GETs, the deliveries and the media fetches;
+  - a `Create{Note}` whose object id is on another host than its actor is now dropped: check it does not
+    drop legitimate Mastodon (relays, `Announce`d notes arrive as `Announce`, not `Create`) or Lemmy
+    activities;
+  - remote replies and likes are only accepted on content that is still published and public;
+  - the outbox lists only published, public posts (Mastodon backfill of a profile);
+  - the 1 MB limit on inbound activities and the 300 requests/min limit per IP behind the real proxy.
+- Test the domain blocklist against a real server: a blocked server's deliveries get 403 (Mastodon
+  retries, then gives up), nothing is sent to it, and unblocking resumes the federation.
+- Test joining a Lemmy community as a user without the permission to create public Spaces (message), and
+  as one with it.

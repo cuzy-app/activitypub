@@ -4,6 +4,7 @@ namespace humhub\modules\activitypub\jobs;
 
 use humhub\modules\activitypub\models\FederationFollow;
 use humhub\modules\activitypub\models\LocalActor;
+use humhub\modules\activitypub\services\DomainBlocklist;
 use humhub\modules\queue\ActiveJob;
 use Yii;
 
@@ -48,7 +49,7 @@ class DeliverActivity extends ActiveJob
             }
             // Prefer the shared inbox for fan-out, de-duplicated; else the personal inbox.
             $inbox = $remote->shared_inbox_url ?: $remote->inbox_url;
-            if ($inbox === null || $inbox === '' || isset($sentInboxes[$inbox])) {
+            if ($inbox === null || $inbox === '' || isset($sentInboxes[$inbox]) || DomainBlocklist::isBlockedUrl($inbox)) {
                 continue;
             }
             $sentInboxes[$inbox] = true;

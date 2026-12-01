@@ -41,7 +41,7 @@ class RemoteActorResolver
         $remote->user_id = $user->id;
         $remote->ap_id = $actorUrl;
         $remote->type = (string) ($doc['type'] ?? 'Person');
-        $remote->preferred_username = isset($doc['preferredUsername']) ? (string) $doc['preferredUsername'] : null;
+        $remote->preferred_username = isset($doc['preferredUsername']) ? self::cleanUsername($doc['preferredUsername']) : null;
         $remote->domain = (string) parse_url($actorUrl, PHP_URL_HOST);
         $remote->handle = ($remote->preferred_username ?? 'user') . '@' . $remote->domain;
         $remote->inbox_url = (string) ($doc['inbox'] ?? '');
@@ -65,21 +65,135 @@ class RemoteActorResolver
     /** Fetch and JSON-decode an actor document (SSRF-guarded, no redirects, no persistence). */
     public function fetchActorDocument(string $actorUrl): array
     {
-        if (!UrlSafety::isSafePublicUrl($actorUrl)) {
-            throw new RuntimeException('Refusing to fetch unsafe URL: ' . $actorUrl);
+        $data = $this->fetchDocument($actorUrl);
+        // The document must be served from the very id it claims (redirects are not
+        // followed): otherwise any host could publish a document claiming another
+        // actor's id together with its own public key.
+        if ($data['id'] !== $actorUrl) {
+            throw new RuntimeException('Actor document id does not match the fetched URL: ' . $actorUrl);
+        }
+        return $data;
+    }
+
+    /**
+     * Fetch a document from a URL a user entered (e.g. a pasted profile URL such as
+     * https://mastodon.social/@alice, which serves the actor with id .../users/alice).
+     * When the document's id differs from the URL, it is fetched again once from its id,
+     * and that copy must be served from its own id (see fetchActorDocument()).
+     */
+    public function fetchUserEnteredDocument(string $url): array
+    {
+        $data = $this->fetchDocument($url);
+        if ($data['id'] === $url) {
+            return $data;
+        }
+        return $this->fetchActorDocument($data['id']);
+    }
+
+    /** GET and JSON-decode a document that has an `id` (SSRF-guarded, no redirects); the id is not checked. */
+    protected function fetchDocument(string $url): array
+    {
+        if (!UrlSafety::isSafePublicUrl($url)) {
+            throw new RuntimeException('Refusing to fetch unsafe URL: ' . $url);
         }
 
-        $response = $this->signedGet($actorUrl);
+        $response = $this->signedGet($url);
 
         if (!$response->getIsOk()) {
-            throw new RuntimeException('Actor fetch failed (' . $response->getStatusCode() . '): ' . $actorUrl);
+            throw new RuntimeException('Actor fetch failed (' . $response->getStatusCode() . '): ' . $url);
         }
 
         $data = json_decode($response->getContent(), true);
-        if (!is_array($data) || empty($data['id'])) {
-            throw new RuntimeException('Invalid actor document: ' . $actorUrl);
+        if (!is_array($data) || empty($data['id']) || !is_string($data['id'])) {
+            throw new RuntimeException('Invalid actor document: ' . $url);
         }
         return $data;
+    }
+
+    /**
+     * The PEM of the key `$keyId` if it belongs to the actor of `$actorDoc` (a document
+     * fetched by its own id), or null. Only a key the actor document itself references is
+     * used: an entry of its `publicKey` (object, array, or URI) whose id equals `$keyId`
+     * (fragment included; its `owner`, if set, must be the actor). When that entry carries
+     * no PEM (only the key's URI), the `$keyId` document is fetched — only on the actor's
+     * host, and its key must have id `$keyId` and `owner` = the actor. A key the actor does
+     * not reference, or one owned by another actor, is never returned.
+     */
+    public function actorKeyPem(array $actorDoc, string $keyId): ?string
+    {
+        $actorId = (string) ($actorDoc['id'] ?? '');
+        if ($actorId === '' || $keyId === '') {
+            return null;
+        }
+        $entries = self::publicKeyEntries($actorDoc);
+        // keyId naming the actor itself: its key, when it publishes a single one.
+        if ($keyId === $actorId && count($entries) === 1 && is_array($entries[0])) {
+            return self::keyPemIn($entries, (string) ($entries[0]['id'] ?? ''), $actorId, false);
+        }
+
+        $pem = self::keyPemIn($entries, $keyId, $actorId, false);
+        if ($pem !== null) {
+            return $pem;
+        }
+        $referenced = false;
+        foreach ($entries as $entry) {
+            $entryId = is_array($entry) ? ($entry['id'] ?? null) : $entry;
+            $owner = is_array($entry) ? ($entry['owner'] ?? null) : null;
+            if ($entryId === $keyId && ($owner === null || $owner === $actorId)) {
+                $referenced = true;
+            }
+        }
+        if (!$referenced) {
+            return null;
+        }
+
+        $keyHost = strtolower((string) parse_url($keyId, PHP_URL_HOST));
+        if ($keyHost === '' || $keyHost !== strtolower((string) parse_url($actorId, PHP_URL_HOST))) {
+            return null;
+        }
+        try {
+            $keyDoc = $this->fetchDocument((string) preg_replace('/#.*$/', '', $keyId));
+        } catch (\Throwable $e) {
+            Yii::warning('ActivityPub key fetch failed: ' . $e->getMessage(), 'activitypub');
+            return null;
+        }
+        return self::keyPemIn(array_merge([$keyDoc], self::publicKeyEntries($keyDoc)), $keyId, $actorId, true);
+    }
+
+    /** The entries of a document's `publicKey` (an object, a URI, or a list of them). */
+    private static function publicKeyEntries(array $doc): array
+    {
+        $publicKey = $doc['publicKey'] ?? null;
+        if (is_string($publicKey)) {
+            return [$publicKey];
+        }
+        if (!is_array($publicKey)) {
+            return [];
+        }
+        return array_is_list($publicKey) ? $publicKey : [$publicKey];
+    }
+
+    /**
+     * PEM of the key object with id `$keyId` among `$keys`. Its `owner`, when present (or
+     * required), must be `$actorId`.
+     */
+    private static function keyPemIn(array $keys, string $keyId, string $actorId, bool $ownerRequired): ?string
+    {
+        foreach ($keys as $key) {
+            if (!is_array($key) || ($key['id'] ?? null) !== $keyId) {
+                continue;
+            }
+            $pem = $key['publicKeyPem'] ?? null;
+            if (!is_string($pem) || $pem === '') {
+                continue;
+            }
+            $owner = $key['owner'] ?? null;
+            if ($owner !== null ? $owner !== $actorId : $ownerRequired) {
+                continue;
+            }
+            return $pem;
+        }
+        return null;
     }
 
     /**
@@ -195,7 +309,7 @@ class RemoteActorResolver
         $previousBannerUrl = $remote->banner_url;
 
         if (isset($doc['preferredUsername'])) {
-            $remote->preferred_username = (string) $doc['preferredUsername'];
+            $remote->preferred_username = self::cleanUsername($doc['preferredUsername']);
         }
         if (!empty($doc['publicKey']['publicKeyPem'])) {
             $remote->public_key = (string) $doc['publicKey']['publicKeyPem'];
@@ -256,26 +370,34 @@ class RemoteActorResolver
     /** Extract a usable human profile URL from an AP `url` value (string or array of links). */
     private static function extractUrl($url): ?string
     {
-        if (is_string($url) && $url !== '') {
-            return $url;
+        // Only http(s) URLs: the value is rendered as a link target.
+        if (is_string($url)) {
+            return UrlSafety::httpUrlOrNull($url);
         }
         if (is_array($url)) {
             foreach ($url as $u) {
-                if (is_string($u) && $u !== '') {
-                    return $u;
-                }
-                if (is_array($u) && !empty($u['href'])) {
-                    return (string) $u['href'];
+                $candidate = is_array($u) ? ($u['href'] ?? null) : $u;
+                $safe = UrlSafety::httpUrlOrNull($candidate);
+                if ($safe !== null) {
+                    return $safe;
                 }
             }
         }
         return null;
     }
 
+    /** A remote preferredUsername reduced to letters, digits and . _ - (it ends up in handles and usernames). */
+    public static function cleanUsername($value): string
+    {
+        $clean = preg_replace('/[^\p{L}\p{N}._\-]/u', '', (string) $value) ?? '';
+        $clean = mb_substr($clean, 0, 64);
+        return $clean !== '' ? $clean : 'user';
+    }
+
     private function createShadowUser(array $doc, string $actorUrl): User
     {
         $domain = (string) parse_url($actorUrl, PHP_URL_HOST);
-        $preferred = isset($doc['preferredUsername']) ? (string) $doc['preferredUsername'] : 'user';
+        $preferred = isset($doc['preferredUsername']) ? self::cleanUsername($doc['preferredUsername']) : 'user';
         $name = trim((string) ($doc['name'] ?? '')) ?: $preferred;
         $name = FederatedHtml::stripCustomEmoji($name, $doc['tag'] ?? []) ?: $preferred; // names can't render emoji images
 

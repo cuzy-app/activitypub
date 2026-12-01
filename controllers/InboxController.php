@@ -5,9 +5,13 @@ namespace humhub\modules\activitypub\controllers;
 use humhub\components\Controller;
 use humhub\modules\activitypub\jobs\ProcessInboxActivity;
 use humhub\modules\activitypub\services\DiscoveryPolicy;
+use humhub\modules\activitypub\services\DomainBlocklist;
 use humhub\modules\activitypub\services\FederationUrl;
+use humhub\modules\activitypub\services\SignatureService;
 use Yii;
 use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
+use yii\web\HttpException;
 use yii\web\Response;
 
 class InboxController extends Controller
@@ -15,6 +19,9 @@ class InboxController extends Controller
     /** Public, unauthenticated, machine-to-machine endpoint. */
     public $access = null;
     public $enableCsrfValidation = false;
+
+    /** Upper bound for an inbound activity (it is stored in the queue before being verified). */
+    private const MAX_BODY_BYTES = 1048576;
 
     public function beforeAction($action)
     {
@@ -59,6 +66,29 @@ class InboxController extends Controller
         $signature = Yii::$app->request->headers->get('signature');
         if ($rawBody === '' || $signature === null) {
             throw new BadRequestHttpException('Missing body or signature');
+        }
+        if (strlen($rawBody) > self::MAX_BODY_BYTES) {
+            throw new HttpException(413, 'Activity too large');
+        }
+
+        // Only draft-cavage signatures (with a keyId) are verified. Anything else (e.g. RFC 9421
+        // `Signature-Input`) gets a 401 instead of a 202, so the sender retries with draft-cavage
+        // rather than believing a delivery the job would drop.
+        $keyId = SignatureService::parseSignatureHeader($signature)['keyId'] ?? null;
+        if ($keyId === null || $keyId === '') {
+            Yii::$app->response->statusCode = 401;
+            Yii::$app->response->format = Response::FORMAT_RAW;
+            return Yii::$app->response;
+        }
+
+        // Blocked domains are refused before queueing (nothing is verified or fetched for them). This
+        // looks at the unverified keyId and actor, which is enough: an activity that claims one of
+        // them is not wanted, and one that lies about both is dropped by the job's authentication.
+        $activity = json_decode($rawBody, true);
+        $actor = is_array($activity) ? ($activity['actor'] ?? null) : null;
+        $actorId = is_array($actor) ? ($actor['id'] ?? null) : $actor;
+        if (DomainBlocklist::isBlockedUrl($keyId) || DomainBlocklist::isBlockedUrl(is_string($actorId) ? $actorId : null)) {
+            throw new ForbiddenHttpException('Blocked domain');
         }
 
         // Capture ALL request headers (lowercased) so the verifier can reconstruct

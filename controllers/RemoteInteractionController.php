@@ -4,6 +4,7 @@ namespace humhub\modules\activitypub\controllers;
 
 use humhub\components\Controller;
 use humhub\modules\activitypub\services\CommunityResolver;
+use humhub\modules\activitypub\models\SpaceCommunity;
 use humhub\modules\activitypub\services\CommunitySubscriptionService;
 use humhub\modules\activitypub\services\DiscoveryPolicy;
 use humhub\modules\activitypub\services\RemoteActorResolver;
@@ -51,7 +52,13 @@ class RemoteInteractionController extends Controller
         // A Lemmy-family community (Group) → join its mirrored Space. No shadow user,
         // and the Space's own Group actor sends the Follow, so no discoverability need.
         if ($doc !== null && ($doc['type'] ?? '') === 'Group') {
-            if (Yii::$app->request->isPost) {
+            // Joining a community nobody has joined yet creates its public Space: needs that permission.
+            if ($error === null
+                && SpaceCommunity::findOne(['community_ap_id' => (string) ($doc['id'] ?? $uri)]) === null
+                && !CommunitySubscriptionService::canProvisionSpace($user)) {
+                $error = CommunitySubscriptionService::provisionDeniedMessage();
+            }
+            if ($error === null && Yii::$app->request->isPost) {
                 try {
                     $space = (new CommunitySubscriptionService())
                         ->provisionOrJoin($user, $doc, (string) ($doc['id'] ?? $uri), $this->handleFor($uri, $doc));
@@ -108,7 +115,7 @@ class RemoteInteractionController extends Controller
             $actorUrl = $resolver->webfingerActorUrl($wf);
             $doc = $resolver->fetchActorDocument($actorUrl);
         } else {
-            $doc = $resolver->fetchActorDocument($uri); // SSRF-guarded inside
+            $doc = $resolver->fetchUserEnteredDocument($uri); // SSRF-guarded inside; a profile URL resolves to its id
         }
         return empty($doc['inbox']) ? null : $doc;
     }

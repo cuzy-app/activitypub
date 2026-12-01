@@ -197,3 +197,28 @@
 - Enh: Module unit tests are isolated — the module tables are emptied before
   each test and the suite uses the core's default fixture cleanup, so rows no
   longer leak between tests and runs.
+- Fix: An inbound activity could be attributed to another actor by publishing a
+  key document that claims that actor's id; the signing key must now be one of
+  the keys of the activity's actor, whose document must be served from the id it
+  claims, and the signature must cover the request target, host, digest and the
+  date (or the hs2019 `(created)` time). The key must be referenced by the
+  actor's own document; keys on a separate URL (GoToSocial, BookWyrm) are supported.
+- Fix: Profile URLs pasted in the remote interaction form (e.g. `https://mastodon.social/@alice`)
+  are resolved to the account they describe.
+- Fix: Inbox requests with a signature format other than draft-cavage HTTP
+  Signatures (e.g. RFC 9421) get a 401 instead of being accepted and then
+  dropped, so the sender can retry with draft-cavage.
+- Fix: Remote profile and post links are only used when they are http(s) URLs.
+- Fix: Outbound requests to remote servers are pinned to the IP addresses that
+  passed the private-network check, and more reserved address ranges are refused
+  (NAT64 and 6to4 addresses are checked by their embedded IPv4 address, so
+  IPv6-only hosts behind DNS64 still federate).
+- Fix: Remote usernames are reduced to safe characters, inbound activities are
+  limited to 1 MB, remote objects must be hosted on their actor's server, and
+  remote replies and likes are only accepted on content that is still public.
+- Fix: The outbox no longer lists deleted or no-longer-public posts.
+- Enh: Domain blocklist — the administrator can block remote domains (and their
+  subdomains) in the module settings: their inbox activities are refused with a 403
+  before being queued, and nothing is fetched from or delivered to them.
+- Fix: Joining a Lemmy community that nobody has joined yet (which creates its public
+  Space) requires the permission to create public Spaces; the follow forms say so.

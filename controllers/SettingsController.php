@@ -54,6 +54,7 @@ class SettingsController extends Controller
             'discoverabilityError' => DiscoveryPolicy::discoverabilityError($user),
             'publishEnabled' => (bool) $settings->get('federationEnabled', false),
             'follows' => $follows,
+            'canCreateCommunitySpace' => CommunitySubscriptionService::canProvisionSpace($user),
         ]);
     }
 

@@ -29,7 +29,7 @@ class CommunitySubscriptionServiceTest extends HumHubDbTestCase
 
     public function testProvisionCreatesPublicSpaceOwnedByGhost()
     {
-        $subscriber = User::findOne(['id' => 2]); // a normal user fixture
+        $subscriber = User::findOne(['id' => 1]); // an administrator: only those may create public Spaces by default
         $space = (new CommunitySubscriptionService())
             ->provisionOrJoin($subscriber, $this->doc(), 'https://lemmy.example/c/linux', '!linux@lemmy.example');
 
@@ -53,8 +53,8 @@ class CommunitySubscriptionServiceTest extends HumHubDbTestCase
     public function testSecondSubscriberJoinsExistingSpaceNoDuplicate()
     {
         $svc = new CommunitySubscriptionService();
-        $a = User::findOne(['id' => 2]);
-        $b = User::findOne(['id' => 3]);
+        $a = User::findOne(['id' => 1]);
+        $b = User::findOne(['id' => 3]); // a normal user may join an existing community Space
 
         $space1 = $svc->provisionOrJoin($a, $this->doc(), 'https://lemmy.example/c/linux', '!linux@lemmy.example');
         $space2 = $svc->provisionOrJoin($b, $this->doc(), 'https://lemmy.example/c/linux', '!linux@lemmy.example');
@@ -62,5 +62,21 @@ class CommunitySubscriptionServiceTest extends HumHubDbTestCase
         $this->assertSame($space1->id, $space2->id); // same Space, no duplicate
         $this->assertSame(1, (int) SpaceCommunity::find()->where(['community_ap_id' => 'https://lemmy.example/c/linux'])->count());
         $this->assertTrue($space2->isMember($b->id));
+    }
+
+    public function testUserWithoutCreatePublicSpacePermissionCannotProvision()
+    {
+        $user = User::findOne(['id' => 2]); // a normal user: no permission to create public Spaces
+        $this->assertFalse(CommunitySubscriptionService::canProvisionSpace($user));
+        $this->assertTrue(CommunitySubscriptionService::canProvisionSpace(User::findOne(['id' => 1])));
+
+        try {
+            (new CommunitySubscriptionService())
+                ->provisionOrJoin($user, $this->doc(), 'https://lemmy.example/c/linux', '!linux@lemmy.example');
+            $this->fail('A user who may not create public Spaces must not provision the Space of a community');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(CommunitySubscriptionService::provisionDeniedMessage(), $e->getMessage());
+        }
+        $this->assertSame(0, (int) SpaceCommunity::find()->where(['community_ap_id' => 'https://lemmy.example/c/linux'])->count());
     }
 }

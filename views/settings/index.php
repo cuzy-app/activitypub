@@ -11,6 +11,7 @@ use yii\helpers\Html;
 /* @var $discoverabilityError ?string */
 /* @var $publishEnabled bool */
 /* @var $follows FederationFollow[] */
+/* @var $canCreateCommunitySpace bool */
 ?>
 <div class="panel-heading">
     <?= Yii::t('ActivitypubModule.base', '<strong>Fediverse</strong> account'); ?>
@@ -51,6 +52,11 @@ use yii\helpers\Html;
 
     <h4><?= Yii::t('ActivitypubModule.base', 'Follow a Fediverse account or community'); ?></h4>
     <p><?= Yii::t('ActivitypubModule.base', 'Enter a person like {person} — their public posts appear in your dashboard — or a Lemmy community like {community} to join its mirrored Space.', ['person' => '@user@mastodon.social', 'community' => '!community@lemmy.world']); ?></p>
+    <?php if (!$canCreateCommunitySpace) : ?>
+        <div class="alert alert-info">
+            <?= Yii::t('ActivitypubModule.base', 'You can only join a community that someone has already joined here: the first member creates its public Space, which requires the permission to create public Spaces.'); ?>
+        </div>
+    <?php endif; ?>
     <?= Html::beginForm(['follow']); ?>
         <div class="form-group">
             <?= Html::textInput('handle', '', ['class' => 'form-control', 'placeholder' => '@user@domain or !community@domain']); ?>

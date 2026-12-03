@@ -29,6 +29,7 @@ return [
         'activitypub' => 'humhub\modules\activitypub\commands\ActivitypubController',
     ],
     'urlManagerRules' => [
+        ['pattern' => 'api/v2/activitypub/activity-log', 'route' => 'activitypub/api/activity-log/index', 'verb' => ['GET', 'HEAD']],
         ['pattern' => '.well-known/webfinger', 'route' => 'activitypub/webfinger/index'],
         ['pattern' => 'authorize_interaction', 'route' => 'activitypub/remote-interaction/index'],
         ['pattern' => '.well-known/nodeinfo', 'route' => 'activitypub/nodeinfo/index'],

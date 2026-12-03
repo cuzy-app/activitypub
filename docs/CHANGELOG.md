@@ -2,6 +2,11 @@
 
 ## 0.1.0 (Unreleased)
 
+- Enh: Requires HumHub 1.20: page header and content cards for the administration and the account page,
+  sidebar card for the remote account, Tabler icons.
+- Enh: The federation activity log is a HumHub 1.20 data table (paging over all kept entries instead of the
+  last 100, search, direction and status filters, status chips); the raw body opens in a dialog, "Clear log" is
+  in the table's menu and asks for confirmation.
 - Enh: Module foundation — module shell, the five `activitypub_*` tables
   (local/remote actors, AP-object↔record map, follow handshake, delivery log),
   ActiveRecord models, and a global federation on/off admin setting.

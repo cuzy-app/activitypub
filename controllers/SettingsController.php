@@ -2,7 +2,6 @@
 
 namespace humhub\modules\activitypub\controllers;
 
-use humhub\components\Controller;
 use humhub\modules\activitypub\models\FederationFollow;
 use humhub\modules\activitypub\models\RemoteActor;
 use humhub\modules\activitypub\services\CommunityResolver;
@@ -11,6 +10,7 @@ use humhub\modules\activitypub\services\DiscoveryPolicy;
 use humhub\modules\activitypub\services\FederationUrl;
 use humhub\modules\activitypub\services\RemoteActorResolver;
 use humhub\modules\activitypub\services\UrlSafety;
+use humhub\modules\user\components\BaseAccountController;
 use humhub\modules\user\models\User;
 use Yii;
 
@@ -18,15 +18,8 @@ use Yii;
  * Consolidated per-user Fediverse settings (User → Settings → Fediverse):
  * identity/handle, publish opt-in, follow remote accounts, and the following list.
  */
-class SettingsController extends Controller
+class SettingsController extends BaseAccountController
 {
-    public function init()
-    {
-        parent::init();
-        // Render inside the account-settings layout (left settings sidebar).
-        $this->subLayout = '@humhub/modules/user/views/account/_layout';
-    }
-
     protected function getAccessRules()
     {
         return [['login']];

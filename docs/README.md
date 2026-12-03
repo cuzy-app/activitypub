@@ -51,7 +51,7 @@ Under Administration → Modules → ActivityPub → Configure:
 
 ## Requirements
 
-- HumHub 1.19 or later
+- HumHub 1.20
 - Guest access enabled (Administration → Settings → Users). Only content visible to guests can be federated.
 - The instance served over HTTPS on its public domain, with pretty URLs enabled so `/.well-known/webfinger` and `/.well-known/nodeinfo` reach HumHub
 - A working queue / cron setup, because delivery and processing of inbound activities run as background jobs

@@ -1,7 +1,8 @@
 <?php
 
+use humhub\helpers\Html;
 use humhub\widgets\bootstrap\Button;
-use yii\helpers\Html;
+use humhub\widgets\ContentCard;
 
 /* @var $uri string */
 /* @var $remote \humhub\modules\activitypub\models\RemoteActor|null */
@@ -11,12 +12,10 @@ use yii\helpers\Html;
 <div class="container">
     <div class="row justify-content-center">
         <div class="col-md-8 col-lg-6">
-            <div class="panel panel-default">
-                <div class="panel-heading"><?= Yii::t('ActivitypubModule.base', 'Follow a Fediverse account or community'); ?></div>
-                <div class="panel-body">
+            <?php ContentCard::begin(['title' => Yii::t('ActivitypubModule.base', 'Follow a Fediverse account or community')]) ?>
                     <?php if ($error !== null) : ?>
                         <div class="alert alert-warning"><?= Html::encode($error); ?></div>
-                        <?= Html::a(Yii::t('ActivitypubModule.base', 'Back to Fediverse settings'), ['/activitypub/settings'], ['class' => 'btn btn-default']); ?>
+                        <?= Html::a(Yii::t('ActivitypubModule.base', 'Back to Fediverse settings'), ['/activitypub/settings'], ['class' => 'btn btn-light']); ?>
                     <?php elseif ($community !== null) : ?>
                         <p><?= Yii::t('ActivitypubModule.base', 'Do you want to join this Fediverse community?'); ?></p>
                         <p><strong><?= Html::encode($community['name']); ?></strong> <code><?= Html::encode($community['handle']); ?></code></p>
@@ -32,8 +31,7 @@ use yii\helpers\Html;
                             <?= Html::a(Yii::t('ActivitypubModule.base', 'Cancel'), ['/dashboard/dashboard'], ['class' => 'btn btn-link']); ?>
                         <?= Html::endForm(); ?>
                     <?php endif; ?>
-                </div>
-            </div>
+            <?php ContentCard::end() ?>
         </div>
     </div>
 </div>

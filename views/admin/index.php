@@ -1,17 +1,16 @@
 <?php
 
-use humhub\widgets\bootstrap\Button;
-use humhub\widgets\form\ActiveForm;
+use humhub\helpers\Html;
 use humhub\modules\activitypub\models\ConfigureForm;
-use yii\helpers\Html;
+use humhub\widgets\bootstrap\Button;
+use humhub\widgets\ContentCard;
+use humhub\widgets\form\ActiveForm;
 
 /* @var $this \humhub\components\View */
 /* @var $model ConfigureForm */
 /* @var $stats array */
 ?>
-<div class="panel panel-default">
-    <div class="panel-heading"><?= Yii::t('ActivitypubModule.base', 'ActivityPub'); ?></div>
-    <div class="panel-body">
+<?php ContentCard::begin(['title' => Yii::t('ActivitypubModule.base', 'Settings')]) ?>
         <?php if (!$model->isGuestAccessEnabled()) : ?>
             <div class="alert alert-warning">
                 <?= Yii::t('ActivitypubModule.base', 'Guest access is currently disabled. Federation only publishes content that is visible to guests, so nothing will be federated until you enable guest access in the user settings.'); ?>
@@ -29,16 +28,10 @@ use yii\helpers\Html;
                 ->hint(Yii::t('ActivitypubModule.base', 'One domain per line. Nothing is accepted from, fetched from or delivered to these servers and their subdomains. Content already received is kept.')); ?>
             <?= Button::save()->submit(); ?>
         <?php ActiveForm::end(); ?>
+<?php ContentCard::end() ?>
 
-        <hr>
-        <p><?= Html::a(Yii::t('ActivitypubModule.base', 'View federation activity log'), ['/activitypub/admin/activity-log'], ['class' => 'btn btn-default btn-sm']); ?></p>
-    </div>
-</div>
-
-<div class="panel panel-default">
-    <div class="panel-heading"><?= Yii::t('ActivitypubModule.base', 'Statistics'); ?></div>
-    <div class="panel-body">
-        <table class="table table-sm">
+<?php ContentCard::begin(['title' => Yii::t('ActivitypubModule.base', 'Statistics')]) ?>
+        <table class="table table-sm mb-0">
             <?php foreach ($stats as $label => $value) : ?>
                 <tr>
                     <th style="width:55%;"><?= Html::encode((string) $label); ?></th>
@@ -46,5 +39,4 @@ use yii\helpers\Html;
                 </tr>
             <?php endforeach; ?>
         </table>
-    </div>
-</div>
+<?php ContentCard::end() ?>

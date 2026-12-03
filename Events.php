@@ -28,11 +28,11 @@ use humhub\modules\activitypub\services\RemoteTargetResolver;
 use humhub\modules\activitypub\services\UrlSafety;
 use humhub\modules\like\models\Like;
 use humhub\modules\post\models\Post;
-use humhub\modules\ui\menu\MenuLink;
-use humhub\modules\ui\widgets\CounterSetItem;
 use humhub\modules\user\events\FollowEvent;
 use humhub\modules\user\models\Profile;
 use humhub\modules\user\models\User;
+use humhub\widgets\CounterSetItem;
+use humhub\widgets\menu\MenuLink;
 use Yii;
 
 class Events
@@ -373,9 +373,9 @@ class Events
         $event->sender->addEntry(new MenuLink([
             'label' => Yii::t('ActivitypubModule.base', 'Fediverse'),
             'id' => 'account-activitypub',
-            'icon' => 'globe',
+            'icon' => 'world',
             'url' => ['/activitypub/settings'],
-            'sortOrder' => 125,
+            'sortOrder' => 1000,
             'isActive' => ControllerHelper::isActivePath('activitypub', 'settings'),
         ]));
     }
@@ -396,7 +396,7 @@ class Events
         $event->sender->addEntry(new MenuLink([
             'label' => Yii::t('ActivitypubModule.base', 'Fediverse profile'),
             'id' => 'profile-activitypub',
-            'icon' => 'globe',
+            'icon' => 'world',
             'url' => UrlSafety::httpUrlOrNull($remote->profile_url) ?? UrlSafety::httpUrlOrNull($remote->ap_id) ?? '#',
             'htmlOptions' => ['target' => '_blank', 'rel' => 'noopener'],
             'sortOrder' => 400,

@@ -1,6 +1,6 @@
 <?php
 
-use yii\helpers\Html;
+use humhub\helpers\Html;
 
 /* @var $url string */
 /* @var $likes int|null */
@@ -15,4 +15,4 @@ if ($shares !== null) {
 }
 $parts[] = Html::a(Yii::t('ActivitypubModule.base', 'Open original') . ' ↗', $url, ['target' => '_blank', 'rel' => 'noopener']);
 ?>
-<span class="text-muted" style="font-size:11px;"><?= implode(' &middot; ', $parts); ?></span>
+<span class="text-body-secondary small"><?= implode(' &middot; ', $parts); ?></span>

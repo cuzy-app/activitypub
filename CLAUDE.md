@@ -1,6 +1,6 @@
 # activitypub — Claude Guide
 
-ActivityPub federation for HumHub **1.19** (server-to-server only). It makes a HumHub instance part of
+ActivityPub federation for HumHub **1.20** (server-to-server only). It makes a HumHub instance part of
 the Fediverse: local profiles become followable `Person` actors, local users follow, like and reply
 to Mastodon-compatible accounts, and Lemmy-family communities can be subscribed into a Space.
 
@@ -73,7 +73,7 @@ and `DiscoveryPolicy` (what may federate / who is discoverable), `UrlSafety` and
 4. **Shadow users are created only after signature verification and only when something is stored**
    (accepted inbound Follow, reply to our content, like on a resolvable local object, explicit local
    follow). Never for strangers' posts, boosts, or Undo/Delete/Update/Accept from unknown actors.
-   They use `FederatedUserSource` (`user_source='activitypub'`, `email=null`, needs core PR #8239),
+   They use `FederatedUserSource` (`user_source='activitypub'`, `email=null`, core 1.20: `UserSourceInterface::isEmailRequired()`),
    username `@user@domain`, `VISIBILITY_REGISTERED_ONLY`, `allowAssignDefaultGroup(false)`, the
    `remoteUserGroupId` group, identity in profile fields `activitypub_displayname` /
    `activitypub_handle`. Communities never get a shadow user.

@@ -9,12 +9,19 @@ use humhub\modules\activitypub\models\FederationFollow;
 use humhub\modules\activitypub\models\FederationObject;
 use humhub\modules\activitypub\models\LocalActor;
 use humhub\modules\activitypub\models\RemoteActor;
+use humhub\modules\activitypub\services\ActivityLog;
 use humhub\modules\activitypub\services\FederationUrl;
 use humhub\modules\post\models\Post;
 use Yii;
+use yii\web\NotFoundHttpException;
 
 class AdminController extends Controller
 {
+    /**
+     * @inheritdoc
+     */
+    public $subLayout = '@activitypub/views/layouts/admin';
+
     public function actionIndex()
     {
         $model = new ConfigureForm();
@@ -55,15 +62,30 @@ class AdminController extends Controller
 
     public function actionActivityLog()
     {
-        if (Yii::$app->request->isPost && Yii::$app->request->post('clear')) {
-            ActivityLogEntry::deleteAll();
-            $this->view->success(Yii::t('ActivitypubModule.base', 'Log cleared.'));
-            return $this->redirect(['activity-log']);
+        return $this->render('activity-log', [
+            'enabled' => ActivityLog::isEnabled(),
+        ]);
+    }
+
+    /** The dialog of one entry of the activity log, with its raw body (row action "View" of the table). */
+    public function actionActivityLogEntry($id)
+    {
+        $entry = ActivityLogEntry::findOne(['id' => (int) $id]);
+        if ($entry === null) {
+            throw new NotFoundHttpException();
         }
 
-        return $this->render('activity-log', [
-            'entries' => ActivityLogEntry::find()->orderBy(['id' => SORT_DESC])->limit(100)->all(),
-            'enabled' => (bool) Yii::$app->getModule('activitypub')->settings->get('activityLogEnabled', false),
-        ]);
+        return $this->renderAjax('activity-log-entry', ['entry' => $entry]);
+    }
+
+    /** "Clear log" of the table's ⋮ menu. */
+    public function actionClearActivityLog()
+    {
+        $this->forcePostRequest();
+
+        ActivityLogEntry::deleteAll();
+        $this->view->success(Yii::t('ActivitypubModule.base', 'Log cleared.'));
+
+        return $this->redirect(['activity-log']);
     }
 }

@@ -30,6 +30,8 @@ class m260625_120000_remote_user_group_setting extends Migration
 
     public function safeDown()
     {
-        $this->delete('setting', ['module_id' => 'activitypub', 'name' => 'remoteUserGroupId']);
+        echo "m260625_120000_remote_user_group_setting cannot be reverted.\n";
+
+        return false;
     }
 }

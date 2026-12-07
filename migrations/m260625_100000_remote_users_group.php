@@ -49,10 +49,8 @@ class m260625_100000_remote_users_group extends Migration
 
     public function safeDown()
     {
-        $groupId = (new Query())->select('id')->from('group')->where(['name' => self::GROUP_NAME])->scalar();
-        if ($groupId) {
-            $this->delete('group_user', ['group_id' => $groupId]);
-            $this->delete('group', ['id' => $groupId]);
-        }
+        echo "m260625_100000_remote_users_group cannot be reverted.\n";
+
+        return false;
     }
 }

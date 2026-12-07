@@ -1,6 +1,6 @@
 <?php
 
-use yii\db\Migration;
+use humhub\components\Migration;
 
 /**
  * Space-backed Group actors (activitypub_local_actor.space_id) and the
@@ -12,12 +12,12 @@ class m260701_120000_activitypub_space_community extends Migration
     {
         // A local actor may now belong to a Space (Group), a User (Person),
         // or the instance (Application). space_id is null for the latter two.
-        $this->addColumn('activitypub_local_actor', 'space_id', $this->integer()->null()->after('user_id'));
-        $this->createIndex('uq_local_actor_space', 'activitypub_local_actor', 'space_id', true);
-        $this->addForeignKey('fk_local_actor_space', 'activitypub_local_actor', 'space_id', 'space', 'id', 'CASCADE');
+        $this->safeAddColumn('activitypub_local_actor', 'space_id', $this->integer()->null()->after('user_id'));
+        $this->safeCreateIndex('uq_local_actor_space', 'activitypub_local_actor', 'space_id', true);
+        $this->safeAddForeignKey('fk_local_actor_space', 'activitypub_local_actor', 'space_id', 'space', 'id', 'CASCADE');
 
         // One row per federated Space; the community's AP identity + delivery targets.
-        $this->createTable('activitypub_space_community', [
+        $this->safeCreateTable('activitypub_space_community', [
             'id' => $this->primaryKey(),
             'space_id' => $this->integer()->notNull(),
             'community_ap_id' => $this->string(255)->notNull(),   // the Group actor id (routing key)
@@ -36,16 +36,15 @@ class m260701_120000_activitypub_space_community extends Migration
             'created_at' => $this->dateTime()->null(),
             'updated_at' => $this->dateTime()->null(),
         ]);
-        $this->createIndex('uq_space_community_space', 'activitypub_space_community', 'space_id', true);
-        $this->createIndex('uq_space_community_ap_id', 'activitypub_space_community', 'community_ap_id', true);
-        $this->addForeignKey('fk_space_community_space', 'activitypub_space_community', 'space_id', 'space', 'id', 'CASCADE');
+        $this->safeCreateIndex('uq_space_community_space', 'activitypub_space_community', 'space_id', true);
+        $this->safeCreateIndex('uq_space_community_ap_id', 'activitypub_space_community', 'community_ap_id', true);
+        $this->safeAddForeignKey('fk_space_community_space', 'activitypub_space_community', 'space_id', 'space', 'id', 'CASCADE');
     }
 
     public function safeDown()
     {
-        $this->dropTable('activitypub_space_community');
-        $this->dropForeignKey('fk_local_actor_space', 'activitypub_local_actor');
-        $this->dropIndex('uq_local_actor_space', 'activitypub_local_actor');
-        $this->dropColumn('activitypub_local_actor', 'space_id');
+        echo "m260701_120000_activitypub_space_community cannot be reverted.\n";
+
+        return false;
     }
 }

@@ -44,20 +44,15 @@ class m260624_100000_activitypub_profile_fields extends Migration
                 ]);
             }
             if (!in_array($name, $this->db->getTableSchema('profile')->columnNames, true)) {
-                $this->addColumn('profile', $name, 'varchar(255) DEFAULT NULL');
+                $this->safeAddColumn('profile', $name, 'varchar(255) DEFAULT NULL');
             }
         }
     }
 
     public function safeDown()
     {
-        foreach (['activitypub_handle', 'activitypub_displayname'] as $name) {
-            $this->delete('profile_field', ['internal_name' => $name]);
-            if (in_array($name, $this->db->getTableSchema('profile')->columnNames, true)) {
-                $this->dropColumn('profile', $name);
-            }
-        }
-        $this->delete('profile_field_category', ['title' => 'Fediverse']);
-        return true;
+        echo "m260624_100000_activitypub_profile_fields cannot be reverted.\n";
+
+        return false;
     }
 }

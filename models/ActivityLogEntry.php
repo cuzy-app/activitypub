@@ -54,7 +54,7 @@ class ActivityLogEntry extends ActiveRecord
         ];
     }
 
-    /** @return array<string, string> status => tone of its chip */
+    /** @return array<string, string> status => tone of its badge */
     public static function getStatusTones(): array
     {
         return [

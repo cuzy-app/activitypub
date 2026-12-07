@@ -34,8 +34,8 @@ class ActivityLogTable extends DataTable
     {
         return [
             new ColumnDefinition('type', ColumnDefinition::TYPE_MAIN, Yii::t('ActivitypubModule.base', 'Type'), sort: 'type', sortOrder: 100),
-            new ColumnDefinition('direction', ColumnDefinition::TYPE_CHIP, Yii::t('ActivitypubModule.base', 'Direction'), priority: 2, filter: 'direction', sortOrder: 200, narrow: true),
-            new ColumnDefinition('status', ColumnDefinition::TYPE_CHIP, Yii::t('ActivitypubModule.base', 'Status'), priority: 1, sort: 'status', filter: 'status', sortOrder: 300, narrow: true),
+            new ColumnDefinition('direction', ColumnDefinition::TYPE_BADGE, Yii::t('ActivitypubModule.base', 'Direction'), priority: 2, filter: 'direction', sortOrder: 200, narrow: true),
+            new ColumnDefinition('status', ColumnDefinition::TYPE_BADGE, Yii::t('ActivitypubModule.base', 'Status'), priority: 1, sort: 'status', filter: 'status', sortOrder: 300, narrow: true),
             new ColumnDefinition('note', ColumnDefinition::TYPE_TEXT, Yii::t('ActivitypubModule.base', 'Note'), priority: 4, sortOrder: 400, visible: false),
             new ColumnDefinition('createdAt', ColumnDefinition::TYPE_DATE, Yii::t('ActivitypubModule.base', 'Time'), priority: 3, sort: 'createdAt', sortOrder: 500),
         ];

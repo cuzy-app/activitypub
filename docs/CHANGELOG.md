@@ -228,3 +228,4 @@
 - Fix: Joining a Lemmy community that nobody has joined yet (which creates its public
   Space) requires the permission to create public Spaces; the follow forms say so.
 - Chg: Badge columns of the data tables use `ColumnDefinition::TYPE_BADGE`, the new name of `TYPE_CHIP` (humhub/humhub#8880)
+- Enh: The federation activity log can be filtered by period.

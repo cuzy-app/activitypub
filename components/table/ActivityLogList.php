@@ -3,6 +3,7 @@
 namespace humhub\modules\activitypub\components\table;
 
 use humhub\components\listing\FilterableList;
+use humhub\components\listing\filters\DateRangeFilter;
 use humhub\components\listing\filters\EnumFilter;
 use humhub\components\listing\filters\SearchFilter;
 use humhub\components\listing\ListBuilder;
@@ -61,6 +62,14 @@ class ActivityLogList extends FilterableList
                 definition: [
                     'label' => Yii::t('ActivitypubModule.base', 'Status'),
                     'sortOrder' => 300,
+                ],
+            ),
+            new DateRangeFilter(
+                'period',
+                column: 'activitypub_activity_log.created_at',
+                definition: [
+                    'label' => Yii::t('ActivitypubModule.base', 'Period'),
+                    'sortOrder' => 400,
                 ],
             ),
         ];

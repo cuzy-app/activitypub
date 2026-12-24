@@ -39,7 +39,8 @@ The user account menu has a **Fediverse** entry. It shows your handle, lets you 
 Under Administration → Modules → ActivityPub → Configure:
 - Enable or disable federation for the whole site
 - Choose the group for federated (remote) users
-- Optionally log federation activity (raw JSON and outcome) to a capped debug log, with a viewer
+- Block remote domains and their subdomains: nothing is received from, fetched from or delivered to them
+- Optionally log federation activity (raw JSON and outcome) to a capped debug log, with a searchable table filtered by direction, status and period
 - See basic statistics: local and remote actors, follows, federated and ingested posts
 
 ### Security
